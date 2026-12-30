@@ -42,10 +42,11 @@ select,input[type=range]{width:100%}input[type=range]{accent-color:#c5b2f4;min-h
  .bar{padding:10px;gap:6px}.bar button{padding:8px 10px}.tag{font-size:12px}
 }
 @media(max-width:365px){.heading{align-items:flex-start;flex-direction:column}}
+.bg-upload{margin-top:8px;background:#302b3b;color:#ebdefd;border-radius:10px}.bg-upload:hover{background:#453d53}
 </style>
 <header><i class="mark" aria-hidden="true"></i><b>Afterimage</b><span class="tag">Photo motion studio</span></header>
 <main><div class="heading"><h1>Prints in <em>motion.</em></h1><label class="upload"><span aria-hidden="true">+</span> Upload photos<input id="files" type="file" accept="image/*" multiple></label></div><div class="grid"><section class="preview" aria-label="Animation preview"><div class="stage"><canvas id="scene" width="720" height="1280" tabindex="0" aria-label="Photo animation. Drag vertically or use arrow keys to move the prints."></canvas></div><div class="bar"><button id="play">▶ Play</button><button id="rec"><span class="led">●</span> Record</button><button class="primary" id="save" disabled>Export video</button></div></section>
-<aside class="panel"><h2>Studio controls</h2><p id="library" class="hint">Sample deck · Astronaut portrait by NASA</p><hr class="rule"><span class="label">Motion</span><div class="modes"><button id="deck" aria-pressed="true">Deck</button><button id="wheel" aria-pressed="false">Wheel</button></div><p class="hint">Drag the preview to turn the prints.</p><label for="look">Film look</label><select id="look"><option>Natural</option><option>Warm film</option><option>Monochrome</option></select><label for="back">Backdrop</label><select id="back"><option value="twilight">Twilight gradient</option><option value="#e6e2d4">Gallery linen</option><option value="#bac9b8">Soft sage</option><option value="#353936">Charcoal</option></select><label for="speed">Playback speed</label><input id="speed" type="range" min="0.2" max="1.8" step=".1" value=".7"><p id="status" role="status">Record a take to export your animation.</p></aside></div></main>
+<aside class="panel"><h2>Studio controls</h2><p id="library" class="hint">Sample deck · Astronaut portrait by NASA</p><hr class="rule"><span class="label">Motion</span><div class="modes"><button id="deck" aria-pressed="true">Deck</button><button id="wheel" aria-pressed="false">Wheel</button></div><p class="hint">Drag the preview to turn the prints.</p><label for="look">Film look</label><select id="look"><option>Natural</option><option>Warm film</option><option>Monochrome</option></select><label for="back">Backdrop</label><select id="back"><option value="twilight">Twilight gradient</option><option value="#e6e2d4">Gallery linen</option><option value="#bac9b8">Soft sage</option><option value="#353936">Charcoal</option></select><label class="upload bg-upload">Choose background photo<input id="bgFile" type="file" accept="image/*"></label><p class="hint" id="bgStatus" role="status"></p><label for="speed">Playback speed</label><input id="speed" type="range" min="0.2" max="1.8" step=".1" value=".7"><p id="status" role="status">Record a take to export your animation.</p></aside></div></main>
 <script>
 'use strict';
 const el=id=>document.getElementById(id), canvas=el('scene'), ctx=canvas.getContext('2d');
@@ -59,7 +60,8 @@ function landscape(i){
  for(let n=0;n<37000;n++){g.fillStyle=rand()>.5?'#ffffff15':'#0000000e';g.fillRect(rand()*700,rand()*760,2,2)}return c
 }
 let sources=[0,1,2].map(landscape), prints=[], phase=0,mode='deck',playing=false,last=0,drag=null,recorder=null,stream=null,clip=null,extension='',importId=0;
-function rebuild(){prints=sources.map(img=>{const c=sheet(480,550),g=c.getContext('2d');g.fillStyle='#fffdf3';g.fillRect(0,0,480,550);const ratio=Math.max(444/img.width,458/img.height),sw=444/ratio,sh=458/ratio;
+let dirty=true,captureTrack=null,lastCapture=0;
+function rebuild(){dirty=true;prints=sources.map(img=>{const c=sheet(528,598),g=c.getContext('2d');g.translate(24,24);g.shadowColor='#20251c45';g.shadowBlur=12;g.shadowOffsetY=6;g.fillStyle='#fffdf3';g.fillRect(0,0,480,550);g.shadowColor='transparent';const ratio=Math.max(444/img.width,458/img.height),sw=444/ratio,sh=458/ratio;
  g.filter=el('look').value==='Monochrome'?'grayscale(1)':el('look').value==='Warm film'?'sepia(.36) saturate(.86) contrast(.94)':'none';g.drawImage(img,(img.width-sw)/2,(img.height-sh)/2,sw,sh,18,18,444,458);return c})}
 function clamp(value, low, high) { return Math.max(low, Math.min(high, value)); }
 function smooth(value) { const t=clamp(value,0,1); return t*t*(3-2*t); }
@@ -71,8 +73,7 @@ function drawPrint(index,x,y,size,angle,width,height,shear=0,alpha=1) {
  ctx.translate(x,y);
  ctx.rotate(angle);
  ctx.transform(size*width,size*shear,0,size*height,0,0);
- ctx.shadowColor='#20251c45'; ctx.shadowBlur=14; ctx.shadowOffsetY=8;
- ctx.drawImage(image,-240,-275);
+ ctx.drawImage(image,-264,-299);
  ctx.restore();
 }
 function drawDeck() {
@@ -82,7 +83,7 @@ function drawDeck() {
   const flight=clamp(-distance,0,1), arc=Math.sin(Math.PI*flight);
   const side=index%2===0?1:-1;
   const scale=1.05/(1+.065*depth)+.28*arc;
-  const x=354+depth*6+side*(710*flight**1.35+35*arc);
+  const x=354+depth*6+side*(865*flight**1.35+35*arc);
   const y=650-depth*17-345*flight-170*arc;
   const rotation=-.05+Math.sin(index*2.3)*.038+side*(.77*flight+.12*arc);
   drawPrint(index,x,y,scale,rotation,1-.45*arc,1-.14*arc,side*.12*arc,clamp(5-depth,0,1));
@@ -105,32 +106,74 @@ function drawWheel() {
  cards.sort((a,b)=>a.depth-b.depth);
  for(const card of cards)drawPrint(card.index,card.x,card.y,card.scale,card.angle,card.width,1,card.shear,card.alpha);
 }
-const twilight=ctx.createLinearGradient(60,0,640,1280);
+const backdrop=sheet(canvas.width,canvas.height);
+const bg=backdrop.getContext('2d');
+const twilight=bg.createLinearGradient(60,0,640,1280);
 twilight.addColorStop(0,'#9697dc');
 twilight.addColorStop(.52,'#c0a4cd');
 twilight.addColorStop(1,'#f0b197');
+let backgroundPhoto=null, backgroundRequest=0;
+function refreshBackdrop(){
+ const choice=el('back').value;
+ bg.fillStyle=choice==='twilight'||choice==='photo'?twilight:choice;
+ bg.fillRect(0,0,backdrop.width,backdrop.height);
+ if(choice==='photo'&&backgroundPhoto)bg.drawImage(backgroundPhoto,0,0);
+ dirty=true;
+}
+el('back').onchange=()=>{backgroundRequest++;el('bgStatus').textContent='';refreshBackdrop()};
+el('bgFile').onchange=async event=>{
+ const file=event.target.files[0];
+ if(!file)return;
+ event.target.value='';
+ const request=++backgroundRequest,url=URL.createObjectURL(file);
+ try{
+  const image=new Image();image.src=url;await image.decode();
+  if(request!==backgroundRequest)return;
+  const fitted=sheet(canvas.width,canvas.height);
+  const scale=Math.max(fitted.width/image.width,fitted.height/image.height);
+  const w=fitted.width/scale,h=fitted.height/scale;
+  fitted.getContext('2d').drawImage(image,(image.width-w)/2,(image.height-h)/2,w,h,0,0,fitted.width,fitted.height);
+  backgroundPhoto=fitted;
+  if(!el('back').querySelector('[value="photo"]'))el('back').add(new Option('My background photo','photo'));
+  el('back').value='photo';refreshBackdrop();el('bgStatus').textContent=file.name;
+ }catch{if(request===backgroundRequest)el('bgStatus').textContent='Could not open this image. Try JPG, PNG or WebP.'}
+ finally{URL.revokeObjectURL(url)}
+};
+refreshBackdrop();
 function render(){
- ctx.fillStyle=el('back').value==='twilight'?twilight:el('back').value;ctx.fillRect(0,0,720,1280);
+ ctx.drawImage(backdrop,0,0);
  if(mode==='deck')drawDeck();else drawWheel();
 }
-function setPlay(v){playing=v;el('play').textContent=v?'Ⅱ Pause':'▶ Play'}
+function setPlay(v){
+ if(playing!==v){dial=phase;selected=Math.round(phase);travelSpeed=0}
+ playing=v;el('play').textContent=v?'Ⅱ Pause':'▶ Play';
+}
 function moveDial(position){
  dial=position;
  // A small dead band keeps a resting finger from toggling between two photos.
  if(Math.abs(dial-selected)>.55)selected=Math.round(dial);
 }
 function frame(t){
- const dt=Math.min(Math.max(0,(t-last)/1000),.05);last=t;
- if(playing&&!drag)moveDial(dial+dt*Number(el('speed').value));
- const preview=drag?clamp(dial-selected,-.5,.5)*.20:0;
- const target=selected+preview;
- const steps=Math.max(1,Math.ceil(dt*120)), h=dt/steps;
- for(let i=0;i<steps;i++){
-  travelSpeed+=((target-phase)*250-travelSpeed*25)*h;
-  phase+=travelSpeed*h;
+ const elapsed=last?Math.max(0,(t-last)/1000):0;last=t;
+ const previous=phase;
+ if(playing&&!drag){
+  travelSpeed=Number(el('speed').value);
+  phase+=Math.min(elapsed,.25)*travelSpeed;
+  dial=phase;selected=Math.round(phase);
+ }else{
+  const dt=Math.min(elapsed,.06);
+  const steps=Math.max(1,Math.ceil(dt*120)),h=dt/steps;
+  for(let i=0;i<steps;i++){
+   travelSpeed+=((dial-phase)*360-travelSpeed*34)*h;
+   phase+=travelSpeed*h;
+  }
+  if(Math.abs(dial-phase)<.0002&&Math.abs(travelSpeed)<.003){phase=dial;travelSpeed=0}
  }
- if(Math.abs(target-phase)<.0002&&Math.abs(travelSpeed)<.003){phase=target;travelSpeed=0}
- render();requestAnimationFrame(frame);
+ if(dirty||phase!==previous||recorder?.state==='recording'){render();dirty=false}
+ if(recorder?.state==='recording' && t-lastCapture>=1000/30){
+  captureTrack?.requestFrame?.();lastCapture=t;
+ }
+ requestAnimationFrame(frame);
 }
 const hint=document.querySelector('.modes + .hint');
 function updateGestureHint(){
@@ -138,7 +181,7 @@ function updateGestureHint(){
  canvas.setAttribute('aria-label',hint.textContent+' You can also use the arrow keys.');
 }
 for(const name of ['deck','wheel'])el(name).onclick=()=>{
- mode=name;drag=null;dial=phase=selected;travelSpeed=0;
+ mode=name;dirty=true;drag=null;dial=phase=selected;travelSpeed=0;
  for(const id of ['deck','wheel'])el(id).setAttribute('aria-pressed',String(id===name));
  updateGestureHint();
 };
@@ -146,7 +189,7 @@ updateGestureHint();
 el('look').onchange=rebuild;el('play').onclick=()=>setPlay(!playing);
 canvas.onpointerdown=e=>{
  if(drag||e.button!==0)return;
- setPlay(false);dial=selected;
+ setPlay(false);dial=phase;
  drag={id:e.pointerId,x:e.clientX,y:e.clientY,start:dial};
  canvas.setPointerCapture(e.pointerId);
 };
@@ -169,10 +212,10 @@ el('files').onchange=async e=>{const files=Array.from(e.target.files),id=++impor
 const statusMsg=s=>el('status').textContent=s;
 if(!window.MediaRecorder||!canvas.captureStream){el('rec').disabled=true;statusMsg('Open in Chrome or Edge to record video.')}
 el('rec').onclick=()=>{if(recorder?.state==='recording'){el('rec').disabled=true;recorder.stop();return}
- try{stream=canvas.captureStream(30);const type=['video/webm;codecs=vp9','video/webm;codecs=vp8','video/mp4','video/webm'].find(t=>MediaRecorder.isTypeSupported(t));
+ try{stream=canvas.captureStream(30);captureTrack=stream.getVideoTracks()[0];const type=['video/webm;codecs=vp9','video/webm;codecs=vp8','video/mp4','video/webm'].find(t=>MediaRecorder.isTypeSupported(t));
  const r=new MediaRecorder(stream,type?{mimeType:type}:undefined),chunks=[];recorder=r;
  r.ondataavailable=e=>{if(e.data.size)chunks.push(e.data)};r.onstop=()=>{stream.getTracks().forEach(t=>t.stop());setPlay(false);el('rec').disabled=false;el('rec').textContent='● Record';recorder=null;if(chunks.length){const blob=new Blob(chunks,{type:r.mimeType||chunks[0].type});if(clip)URL.revokeObjectURL(clip);clip=URL.createObjectURL(blob);extension=blob.type.includes('mp4')?'mp4':'webm';el('save').disabled=false;statusMsg('Take ready. Export to save your video.')}else{el('save').disabled=!clip;statusMsg('No video captured. Try recording again.')}};
- r.start(250);el('save').disabled=true;el('rec').textContent='■ Stop';statusMsg('Recording • Drag the prints or press Play.')}
+ r.start(250);render();el('save').disabled=true;el('rec').textContent='■ Stop';statusMsg('Recording • Drag the prints or press Play.')}
  catch{stream?.getTracks().forEach(t=>t.stop());recorder=null;statusMsg('Recording could not start. Try Chrome or Edge.')}};
 el('save').onclick=()=>{if(!clip)return;const a=document.createElement('a');a.href=clip;a.download='afterimage-'+mode+'.'+extension;a.click()};
 rebuild();requestAnimationFrame(frame);
