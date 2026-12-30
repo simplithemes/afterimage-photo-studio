@@ -21,28 +21,114 @@ function landscape(i){
 let sources=[0,1,2].map(landscape), prints=[], phase=0,mode='deck',playing=false,last=0,drag=null,recorder=null,stream=null,clip=null,extension='',importId=0;
 function rebuild(){prints=sources.map(img=>{const c=sheet(480,550),g=c.getContext('2d');g.fillStyle='#fffdf3';g.fillRect(0,0,480,550);const ratio=Math.max(444/img.width,458/img.height),sw=444/ratio,sh=458/ratio;
  g.filter=el('look').value==='Monochrome'?'grayscale(1)':el('look').value==='Warm film'?'sepia(.36) saturate(.86) contrast(.94)':'none';g.drawImage(img,(img.width-sw)/2,(img.height-sh)/2,sw,sh,18,18,444,458);return c})}
-function print(index,x,y,s,rot,tilt=1){const n=prints.length,im=prints[((index%n)+n)%n];ctx.save();ctx.translate(x,y);ctx.rotate(rot);ctx.scale(s,s*tilt);ctx.shadowColor='#20251c45';ctx.shadowBlur=17;ctx.shadowOffsetY=9;ctx.drawImage(im,-240,-275);ctx.restore()}
-function render(){ctx.fillStyle=el('back').value;ctx.fillRect(0,0,720,1280);const base=Math.floor(phase),f=phase-base;
- if(mode==='deck'){for(let j=4;j>=0;j--){const d=j-f,back=Math.max(0,d),out=Math.max(0,-d);print(base+j,350+18*back-580*out*out,656-43*back-440*out*out,1.03-.085*back,-.105+.074*back-.88*out,1-.034*back)}}
- else {const cards=[];for(let j=-3;j<=4;j++){const angle=(j-f)*Math.PI/4;cards.push({j,angle,z:Math.cos(angle)})}cards.sort((a,b)=>a.z-b.z);for(const {j,angle,z} of cards){print(base+j,360+355*Math.sin(angle),615+185*z,.62+.30*z,.32*Math.sin(angle),.93+.07*z)}}
+function clamp(value, low, high) { return Math.max(low, Math.min(high, value)); }
+function smooth(value) { const t=clamp(value,0,1); return t*t*(3-2*t); }
+let dial=0, selected=0, travelSpeed=0;
+function drawPrint(index,x,y,size,angle,width,height,shear=0,alpha=1) {
+ const image=prints[((index%prints.length)+prints.length)%prints.length];
+ ctx.save();
+ ctx.globalAlpha=alpha;
+ ctx.translate(x,y);
+ ctx.rotate(angle);
+ ctx.transform(size*width,size*shear,0,size*height,0,0);
+ ctx.shadowColor='#20251c45'; ctx.shadowBlur=14; ctx.shadowOffsetY=8;
+ ctx.drawImage(image,-240,-275);
+ ctx.restore();
+}
+function drawDeck() {
+ const first=Math.floor(phase);
+ for(let index=first+5;index>=first;index--){
+  const distance=index-phase, depth=Math.max(0,distance);
+  const flight=clamp(-distance,0,1), arc=Math.sin(Math.PI*flight);
+  const side=index%2===0?1:-1;
+  const scale=1.05/(1+.065*depth)+.28*arc;
+  const x=354+depth*6+side*(710*flight**1.35+35*arc);
+  const y=650-depth*17-345*flight-170*arc;
+  const rotation=-.05+Math.sin(index*2.3)*.038+side*(.77*flight+.12*arc);
+  drawPrint(index,x,y,scale,rotation,1-.45*arc,1-.14*arc,side*.12*arc,clamp(5-depth,0,1));
+ }
+}
+function drawWheel() {
+ const cards=[];
+ for(let index=Math.ceil(phase-6);index<=Math.floor(phase+6);index++){
+  const offset=index-phase, distance=Math.abs(offset);
+  const angle=offset*.26, lift=smooth(1-distance);
+  const turn=smooth((lift-.18)/.82);
+  const curve=Math.cos(angle);
+  const recoil=clamp(travelSpeed,-6,6)*.013*Math.exp(-distance*.68);
+  const x=360+405*Math.sin(angle)*(1-.75*lift);
+  const y=855-170*(1-curve)-355*lift;
+  cards.push({index,x,y,depth:curve+lift,scale:.64+.12*curve+.25*lift,
+   angle:.35*Math.sin(angle)*(1-lift)+recoil,width:.055+.20*Math.abs(Math.sin(angle))+.945*turn,
+   shear:.16*Math.tanh(offset*3)*(1-turn),alpha:smooth(6-distance)});
+ }
+ cards.sort((a,b)=>a.depth-b.depth);
+ for(const card of cards)drawPrint(card.index,card.x,card.y,card.scale,card.angle,card.width,1,card.shear,card.alpha);
+}
+function render(){
+ ctx.fillStyle=el('back').value;ctx.fillRect(0,0,720,1280);
+ if(mode==='deck')drawDeck();else drawWheel();
 }
 function setPlay(v){playing=v;el('play').textContent=v?'Ⅱ Pause':'▶ Play'}
-function frame(t){if(playing&&drag===null)phase+=Math.min((t-last)/1000,.1)*Number(el('speed').value);last=t;render();requestAnimationFrame(frame)}
-for(const name of ['deck','wheel'])el(name).onclick=()=>{mode=name;for(const id of ['deck','wheel'])el(id).setAttribute('aria-pressed',String(id===name))};
+function moveDial(position){
+ dial=position;
+ // A small dead band keeps a resting finger from toggling between two photos.
+ if(Math.abs(dial-selected)>.55)selected=Math.round(dial);
+}
+function frame(t){
+ const dt=Math.min(Math.max(0,(t-last)/1000),.05);last=t;
+ if(playing&&!drag)moveDial(dial+dt*Number(el('speed').value));
+ const preview=drag?clamp(dial-selected,-.5,.5)*.20:0;
+ const target=selected+preview;
+ const steps=Math.max(1,Math.ceil(dt*120)), h=dt/steps;
+ for(let i=0;i<steps;i++){
+  travelSpeed+=((target-phase)*250-travelSpeed*25)*h;
+  phase+=travelSpeed*h;
+ }
+ if(Math.abs(target-phase)<.0002&&Math.abs(travelSpeed)<.003){phase=target;travelSpeed=0}
+ render();requestAnimationFrame(frame);
+}
+const hint=document.querySelector('.modes + .hint');
+function updateGestureHint(){
+ hint.textContent=mode==='deck'?'Drag down to deal a print. Drag up to bring it back.':'Swipe left or right to turn the wheel and lift a print.';
+ canvas.setAttribute('aria-label',hint.textContent+' You can also use the arrow keys.');
+}
+for(const name of ['deck','wheel'])el(name).onclick=()=>{
+ mode=name;drag=null;dial=phase=selected;travelSpeed=0;
+ for(const id of ['deck','wheel'])el(id).setAttribute('aria-pressed',String(id===name));
+ updateGestureHint();
+};
+updateGestureHint();
 el('look').onchange=rebuild;el('play').onclick=()=>setPlay(!playing);
-canvas.onpointerdown=e=>{canvas.setPointerCapture(e.pointerId);drag={y:e.clientY,p:phase}};
-canvas.onpointermove=e=>{if(drag)phase=drag.p+(drag.y-e.clientY)*4/canvas.clientHeight};
-canvas.onlostpointercapture=()=>drag=null;canvas.onkeydown=e=>{if(['ArrowDown','ArrowUp','ArrowLeft','ArrowRight'].includes(e.key)){e.preventDefault();phase+=['ArrowUp','ArrowRight'].includes(e.key)?.15:-.15}};
+canvas.onpointerdown=e=>{
+ if(drag||e.button!==0)return;
+ setPlay(false);dial=selected;
+ drag={id:e.pointerId,x:e.clientX,y:e.clientY,start:dial};
+ canvas.setPointerCapture(e.pointerId);
+};
+canvas.onpointermove=e=>{
+ if(!drag||drag.id!==e.pointerId)return;
+ const rect=canvas.getBoundingClientRect();
+ const delta=mode==='deck'?(e.clientY-drag.y)/rect.height*clamp(prints.length+1,4,12):(drag.x-e.clientX)/rect.width*5.5;
+ moveDial(drag.start+delta);
+};
+function release(e){if(drag?.id===e.pointerId){drag=null;dial=selected}}
+canvas.onpointerup=canvas.onpointercancel=canvas.onlostpointercapture=release;
+canvas.onkeydown=e=>{
+ if(!['ArrowDown','ArrowUp','ArrowLeft','ArrowRight'].includes(e.key))return;
+ e.preventDefault();setPlay(false);
+ moveDial(selected+(['ArrowDown','ArrowRight'].includes(e.key)?1:-1));
+};
 el('files').onchange=async e=>{const files=Array.from(e.target.files),id=++importId;if(!files.length)return;el('library').textContent='Loading photos…';const loaded=[];
  for(const file of files){const url=URL.createObjectURL(file);try{const img=new Image();img.src=url;await img.decode();const scale=Math.min(1,1400/Math.max(img.width,img.height)),c=sheet(Math.max(1,Math.round(img.width*scale)),Math.max(1,Math.round(img.height*scale)));c.getContext('2d').drawImage(img,0,0,c.width,c.height);loaded.push(c)}catch{}finally{URL.revokeObjectURL(url)}if(id!==importId)return}
- if(loaded.length){sources=loaded;phase=0;rebuild()}el('library').textContent=loaded.length?loaded.length+' photo'+(loaded.length===1?'':'s')+' loaded'+(loaded.length<files.length?' · Some files could not be opened.':''):'Could not open these files. Try JPG, PNG or WebP.';e.target.value=''};
+ if(loaded.length){sources=loaded;drag=null;dial=selected=phase=travelSpeed=0;rebuild()}el('library').textContent=loaded.length?loaded.length+' photo'+(loaded.length===1?'':'s')+' loaded'+(loaded.length<files.length?' · Some files could not be opened.':''):'Could not open these files. Try JPG, PNG or WebP.';e.target.value=''};
 const statusMsg=s=>el('status').textContent=s;
 if(!window.MediaRecorder||!canvas.captureStream){el('rec').disabled=true;statusMsg('Open in Chrome or Edge to record video.')}
 el('rec').onclick=()=>{if(recorder?.state==='recording'){el('rec').disabled=true;recorder.stop();return}
  try{stream=canvas.captureStream(30);const type=['video/webm;codecs=vp9','video/webm;codecs=vp8','video/mp4','video/webm'].find(t=>MediaRecorder.isTypeSupported(t));
  const r=new MediaRecorder(stream,type?{mimeType:type}:undefined),chunks=[];recorder=r;
  r.ondataavailable=e=>{if(e.data.size)chunks.push(e.data)};r.onstop=()=>{stream.getTracks().forEach(t=>t.stop());setPlay(false);el('rec').disabled=false;el('rec').textContent='● Record';recorder=null;if(chunks.length){const blob=new Blob(chunks,{type:r.mimeType||chunks[0].type});if(clip)URL.revokeObjectURL(clip);clip=URL.createObjectURL(blob);extension=blob.type.includes('mp4')?'mp4':'webm';el('save').disabled=false;statusMsg('Take ready. Export to save your video.')}else{el('save').disabled=!clip;statusMsg('No video captured. Try recording again.')}};
- r.start(250);setPlay(true);el('save').disabled=true;el('rec').textContent='■ Stop';statusMsg('Recording • Stop when your take is ready.')}
+ r.start(250);el('save').disabled=true;el('rec').textContent='■ Stop';statusMsg('Recording • Drag the prints or press Play.')}
  catch{stream?.getTracks().forEach(t=>t.stop());recorder=null;statusMsg('Recording could not start. Try Chrome or Edge.')}};
 el('save').onclick=()=>{if(!clip)return;const a=document.createElement('a');a.href=clip;a.download='afterimage-'+mode+'.'+extension;a.click()};
 rebuild();requestAnimationFrame(frame);
